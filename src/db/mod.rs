@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use crate::accumulate::{ACCUMULATED_COMPUTATION_ID, Accumulate, Accumulated};
 use crate::cell::{CellData, CellTable};
 use crate::storage::StorageFor;
-use crate::{Cell, Computation, Storage};
+use crate::{Cell, CellSet, Computation, Storage};
 
 pub mod debug_with_db;
 mod handle;
@@ -149,7 +149,7 @@ impl<S: Storage> Db<S> {
     }
 
     pub fn gc(&mut self, version: u32) {
-        let used_cells: std::collections::HashSet<Cell> = self
+        let used_cells: CellSet = self
             .cells
             .iter()
             .filter(|(_, data)| data.last_verified_version() >= version)
@@ -413,26 +413,25 @@ impl<S: Storage> Db<S> {
         C: Computation,
         Item: 'static + Ord,
     {
-        let cell_id = self.get_or_insert_cell(compute);
-        self.update_cell(cell_id);
+        let cells = self.reachable_cells(compute);
 
         let mut items = BTreeSet::new();
-        let mut queue = vec![cell_id];
-
-        let mut visited = vec![false; self.next_cell.load(Ordering::Relaxed) as usize];
-        visited[cell_id.index() as usize] = true;
-
-        while let Some(cell) = queue.pop() {
-            self.cell(cell).for_each_dependency(|dependency| {
-                let seen = &mut visited[dependency.index() as usize];
-                if !*seen {
-                    *seen = true;
-                    queue.push(*dependency);
-                }
-            });
-            items.extend(self.storage().get_accumulated::<Vec<Item>>(cell));
-        }
-
+        self.storage.extend_accumulated(&cells, &mut items);
         items
+    }
+
+    /// Run the given computation if it is stale, then return its cell and each cell it depends
+    /// on, directly or not.
+    ///
+    /// This requires a `&mut Db` so that no computation is running, and changing its
+    /// dependencies, while they are collected.
+    pub fn reachable_cells<C>(&mut self, compute: C) -> CellSet
+    where
+        S: StorageFor<C>,
+        C: Computation,
+    {
+        let cell_id = self.get_or_insert_cell(compute);
+        self.update_cell(cell_id);
+        self.cells.reachable_from(cell_id)
     }
 }

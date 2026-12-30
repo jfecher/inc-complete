@@ -196,7 +196,7 @@ macro_rules! impl_storage {
                 match computation_id {
                     $(
                         x if x == <$computation_type as $crate::Computation>::computation_id() => {
-                            self.$field.get_output(cell).is_none()
+                            !self.$field.has_output(cell)
                         },
                     )*
                     id => panic!("Unknown computation id: {id}"),
@@ -204,7 +204,7 @@ macro_rules! impl_storage {
             }
             $crate::run_computation!( $($field: $computation_type),* );
 
-            fn gc(&mut self, used_cells: &std::collections::HashSet<$crate::Cell>) {
+            fn gc(&mut self, used_cells: &$crate::CellSet) {
                 use $crate::StorageFor;
                 $(
                     self.$field.gc(&used_cells);
@@ -251,11 +251,15 @@ macro_rules! impl_storage {
                 self.$field.get_output(cell)
             }
 
+            fn has_output(&self, cell: $crate::Cell) -> bool {
+                self.$field.has_output(cell)
+            }
+
             fn update_output(&self, cell: $crate::Cell, new_value: <$computation_type as $crate::Computation>::Output) -> bool {
                 self.$field.update_output(cell, new_value)
             }
 
-            fn gc(&mut self, used_cells: &std::collections::HashSet<$crate::Cell>) {
+            fn gc(&mut self, used_cells: &$crate::CellSet) {
                 self.$field.gc(used_cells);
             }
         })*
@@ -270,6 +274,13 @@ macro_rules! impl_storage {
                 where Items: FromIterator<$acc_type>
             {
                 self.$acc_field.get_accumulated(cell)
+            }
+
+            fn extend_accumulated<Items>(&self, cells: &$crate::CellSet, items: &mut Items)
+            where
+                Items: Extend<$acc_type>,
+            {
+                self.$acc_field.extend_accumulated(cells, items)
             }
         }
         )*)?

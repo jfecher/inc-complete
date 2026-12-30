@@ -1,7 +1,7 @@
 use serde::{Deserialize, ser::SerializeStruct};
 
 use super::{Computation, StorageFor};
-use crate::Cell;
+use crate::{Cell, CellSet};
 
 /// Helper to store a simple computation type which has no fields and thus
 /// does not require a map to cache each possible value.
@@ -68,6 +68,10 @@ where
         self.value.lock().unwrap().clone()
     }
 
+    fn has_output(&self, _: Cell) -> bool {
+        self.value.lock().unwrap().is_some()
+    }
+
     fn update_output(&self, _: Cell, new_value: K::Output) -> bool {
         let mut guard = self.value.lock().unwrap();
         let changed = K::ASSUME_CHANGED || guard.as_ref().is_none_or(|value| *value != new_value);
@@ -75,9 +79,9 @@ where
         changed
     }
 
-    fn gc(&mut self, used_cells: &std::collections::HashSet<Cell>) {
+    fn gc(&mut self, used_cells: &CellSet) {
         if let Some(this_cell) = self.cell.get() {
-            if !used_cells.contains(this_cell) {
+            if !used_cells.contains(*this_cell) {
                 if let Ok(val) = self.value.get_mut() {
                     *val = None;
                 }

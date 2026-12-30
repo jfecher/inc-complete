@@ -27,6 +27,31 @@ define_intermediate!(1, Output -> i64, MyData, |ctx, db| {
 use crate::Db;
 
 #[test]
+fn reachable_cells_follow_dependencies() {
+    let mut db = Db::<MyData>::new();
+    db.update_input(Input(0), 1);
+    db.update_input(Input(1), 2);
+    db.get(Output(0));
+
+    let input_cell = |db: &Db<MyData>, input| {
+        let cell = db.storage().input.get_cell_for_computation(&Input(input));
+        cell.unwrap()
+    };
+    let output = db.storage().output.get_cell_for_computation(&Output(0));
+
+    let cells = db.reachable_cells(Output(0));
+    let expected = [input_cell(&db, 0), output.unwrap()];
+    assert_eq!(cells.iter().collect::<Vec<_>>(), expected);
+    assert!(!cells.contains(input_cell(&db, 1)));
+
+    // A computation which has not run yet is run first
+    let cells = db.reachable_cells(Output(1));
+    assert!(cells.contains(input_cell(&db, 1)));
+    assert!(!cells.contains(input_cell(&db, 0)));
+    assert_eq!(cells.iter().count(), 2);
+}
+
+#[test]
 fn proper_collection() {
     let mut db = Db::<MyData>::new();
     let to_delete = 0;

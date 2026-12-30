@@ -1,7 +1,7 @@
 use dashmap::{DashMap, mapref::entry::Entry};
 use serde::ser::SerializeSeq;
 
-use crate::{Cell, storage::StorageFor};
+use crate::{Cell, CellSet, storage::StorageFor};
 use std::hash::{BuildHasher, Hash};
 
 use super::Computation;
@@ -74,6 +74,10 @@ where
         self.cell_to_key.get(&cell).unwrap().1.clone()
     }
 
+    fn has_output(&self, cell: Cell) -> bool {
+        self.cell_to_key.get(&cell).unwrap().1.is_some()
+    }
+
     fn update_output(&self, cell: Cell, new_value: K::Output) -> bool {
         let mut previous_output = self.cell_to_key.get_mut(&cell).unwrap();
         let changed = K::ASSUME_CHANGED
@@ -85,10 +89,12 @@ where
         changed
     }
 
-    fn gc(&mut self, used_cells: &std::collections::HashSet<Cell>) {
+    fn gc(&mut self, used_cells: &CellSet) {
         // Remove cells that are not in the used set
-        self.cell_to_key.retain(|cell, _| used_cells.contains(cell));
-        self.key_to_cell.retain(|_, cell| used_cells.contains(cell));
+        self.cell_to_key
+            .retain(|cell, _| used_cells.contains(*cell));
+        self.key_to_cell
+            .retain(|_, cell| used_cells.contains(*cell));
     }
 }
 

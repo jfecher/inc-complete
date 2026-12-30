@@ -1,9 +1,12 @@
 use std::sync::atomic::{AtomicU32, Ordering};
 
-use serde::{Deserialize, Serialize, ser::SerializeStruct};
+use serde::{
+    Deserialize,
+    de::{Error, value::SeqAccessDeserializer},
+    ser::SerializeStruct,
+};
 
-use crate::Cell;
-use crate::cell::{CellData, CellTable};
+use crate::cell::CellTable;
 
 use super::Db;
 
@@ -15,28 +18,13 @@ where
     where
         S: serde::Serializer,
     {
-        let cells: Vec<_> = self
-            .cells
-            .iter()
-            .map(|(cell, value)| {
-                let data = CellDataDeserialize {
-                    computation_id: value.computation_id,
-                    last_updated_version: value.last_updated_version(),
-                    last_run_version: value.last_run_version(),
-                    last_verified_version: value.last_verified_version(),
-                    dependencies: value.dependencies(),
-                };
-                (cell, data)
-            })
-            .collect();
-
         let version = self.version.load(Ordering::SeqCst);
         let next_cell = self.next_cell.load(Ordering::SeqCst);
 
         let mut s = serializer.serialize_struct("Db", 4)?;
         s.serialize_field("version", &version)?;
         s.serialize_field("next_cell", &next_cell)?;
-        s.serialize_field("cells", &cells)?;
+        s.serialize_field("cells", &self.cells)?;
         s.serialize_field("storage", &self.storage)?;
         s.end()
     }
@@ -47,19 +35,52 @@ where
 struct DbDeserialize<Storage> {
     version: u32,
     next_cell: u32,
-    cells: Vec<(Cell, CellDataDeserialize)>,
+    cells: CellTable,
     storage: Storage,
 }
 
-#[derive(Serialize, Deserialize)]
-#[serde(rename = "CellData")]
-struct CellDataDeserialize {
-    computation_id: u32,
-    last_updated_version: u32,
-    #[serde(default)]
-    last_run_version: u32,
-    last_verified_version: u32,
-    dependencies: Vec<Cell>,
+/// The cells are written as one byte string. Decoding it needs none of the deserializer's
+/// generic code, which is slow when the crate using inc-complete is built without optimizations.
+impl serde::Serialize for CellTable {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        serializer.serialize_bytes(&self.encode())
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for CellTable {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        deserializer.deserialize_bytes(CellsVisitor)
+    }
+}
+
+struct CellsVisitor;
+
+impl<'de> serde::de::Visitor<'de> for CellsVisitor {
+    type Value = CellTable;
+
+    fn expecting(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
+        formatter.write_str("the cells of an inc-complete Db as bytes")
+    }
+
+    fn visit_bytes<E: Error>(self, bytes: &[u8]) -> Result<Self::Value, E> {
+        let cells = CellTable::decode(bytes);
+        cells.ok_or_else(|| E::custom("cells are corrupt or from another version"))
+    }
+
+    /// Formats without byte strings, such as JSON, write a sequence of integers instead
+    fn visit_seq<A>(self, seq: A) -> Result<Self::Value, A::Error>
+    where
+        A: serde::de::SeqAccess<'de>,
+    {
+        let bytes = Vec::<u8>::deserialize(SeqAccessDeserializer::new(seq))?;
+        self.visit_bytes(&bytes)
+    }
 }
 
 impl<'de, Storage> serde::Deserialize<'de> for Db<Storage>
@@ -72,21 +93,8 @@ where
     {
         let db = DbDeserialize::deserialize(deserializer)?;
 
-        let cells = CellTable::default();
-
-        for (cell, data) in db.cells {
-            let data = CellData::with_versions(
-                data.computation_id,
-                data.last_updated_version,
-                data.last_run_version,
-                data.last_verified_version,
-                data.dependencies,
-            );
-            cells.insert(cell, data);
-        }
-
         Ok(Db {
-            cells,
+            cells: db.cells,
             version: AtomicU32::new(db.version),
             next_cell: AtomicU32::new(db.next_cell),
             storage: db.storage,

@@ -272,7 +272,7 @@ pub mod accumulate;
 mod db;
 mod interned;
 
-pub use cell::Cell;
+pub use cell::{Cell, CellSet};
 pub use db::{
     Db, DbGet, DbHandle,
     debug_with_db::{DebugWithDb, debug_with_db},

@@ -1,7 +1,7 @@
 use scc::{TreeIndex, ebr::Guard};
 use serde::ser::SerializeSeq;
 
-use crate::{Cell, storage::StorageFor};
+use crate::{Cell, CellSet, storage::StorageFor};
 
 use super::Computation;
 
@@ -65,6 +65,12 @@ where
             .unwrap()
     }
 
+    fn has_output(&self, cell: Cell) -> bool {
+        self.cell_to_key
+            .peek_with(&cell, |_, (_, v)| v.is_some())
+            .unwrap()
+    }
+
     fn update_output(&self, cell: Cell, new_value: K::Output) -> bool {
         let changed = K::ASSUME_CHANGED
             || self
@@ -87,15 +93,15 @@ where
         changed
     }
 
-    fn gc(&mut self, used_cells: &std::collections::HashSet<Cell>) {
+    fn gc(&mut self, used_cells: &CellSet) {
         let guard = Guard::new();
         for cell in self.cell_to_key.iter(&guard) {
-            if !used_cells.contains(cell.0) {
+            if !used_cells.contains(*cell.0) {
                 self.cell_to_key.remove(cell.0);
             }
         }
         for cell in self.key_to_cell.iter(&guard) {
-            if !used_cells.contains(cell.1) {
+            if !used_cells.contains(*cell.1) {
                 self.key_to_cell.remove(cell.0);
             }
         }

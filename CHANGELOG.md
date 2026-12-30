@@ -1,3 +1,19 @@
+# 0.12.0
+
+# Breaking
+
+- `Db` serialization format has changed to a single byte string of cells
+- `Storage::gc` and `StorageFor::gc` now take a `&CellSet` rather than a `&HashSet<Cell>`
+
+# Non-breaking
+
+- Deserializing a `Db` should be much faster now
+- `StorageFor::has_output` has been added so that checking whether a cell is stale no longer clones its output.
+The default implementation still clones, so any custom Storage impls should ideally implement it.
+- `Accumulate::extend_accumulated` and `CellSet` have been added to improve performance of `get_accumulated_uncached`
+- `Db::reachable_cells` has been added, returning the `CellSet` of a computation's cell and every cell it depends on
+- Cells with fewer than 16 dependencies no longer allocate a hash set for them
+
 # 0.11.3
 
 - Fixed a race bug when reading dependencies of a cell

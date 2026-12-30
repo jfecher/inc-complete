@@ -1,4 +1,4 @@
-use crate::{Cell, Db, DbHandle};
+use crate::{Cell, CellSet, Db, DbHandle};
 
 mod hashmapped;
 mod indexmapped;
@@ -31,7 +31,7 @@ pub trait Storage: Sized {
     fn run_computation(db: &DbHandle<Self>, cell: Cell, computation_id: u32) -> bool;
 
     /// Shrink the storage by removing any data not in use by the given cells
-    fn gc(&mut self, used_cells: &std::collections::HashSet<Cell>);
+    fn gc(&mut self, used_cells: &CellSet);
 
     /// Return a Debug String representation of the Computation referred to by the given cell.
     ///
@@ -89,12 +89,20 @@ pub trait StorageFor<C: Computation> {
     /// Retrieve the output for the given cell, if it exists
     fn get_output(&self, cell: Cell) -> Option<C::Output>;
 
+    /// True if the given cell has an output.
+    ///
+    /// This is called each time a cell is checked for staleness. The default implementation
+    /// clones the output just to discard it, storages should ideally override it.
+    fn has_output(&self, cell: Cell) -> bool {
+        self.get_output(cell).is_some()
+    }
+
     /// `C` has been re-run and has returned the output `new_value`, return `true`
     /// if `new_value` has changed from its previous value, and cache the new value
     /// if needed. If `C::ASSUME_CHANGED` is true, skip the comparison and assume the value changed.
     fn update_output(&self, cell: Cell, new_value: C::Output) -> bool;
 
-    fn gc(&mut self, used_cells: &std::collections::HashSet<Cell>);
+    fn gc(&mut self, used_cells: &CellSet);
 }
 
 pub trait Computation {
